@@ -44,7 +44,8 @@ class TestSensorEndpoints:
 
     def test_get_latest_reading_returns_404_when_empty(self, client):
         """Verify GET /api/sensors/{type}/latest returns 404 when no readings."""
-        response = client.get("/api/sensors/temperature/latest")
+        # Use a sensor type that will never have readings from other tests
+        response = client.get("/api/sensors/nonexistent_sensor_type/latest")
         assert response.status_code == 404
 
     def test_get_sensor_health_returns_health_object(self, client):
