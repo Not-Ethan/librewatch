@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LibreWatch Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+</head>
+<body>
+    <header>
+        <h1>LibreWatch</h1>
+        <div id="connection-status">Connecting...</div>
+        <nav>
+            <a href="/">Dashboard</a>
+            <a href="/reports">Reports</a>
+        </nav>
+    </header>
+
+    <main>
+        <section id="alerts-container">
+            <!-- Alert notifications appear here -->
+        </section>
+
+        <section id="sensors-grid">
+            {% for sensor in sensors %}
+            <div class="sensor-panel" id="sensor-{{ sensor }}">
+                <h3>{{ sensor | title }}</h3>
+                <div class="current-value">
+                    <span class="value">--</span>
+                    <span class="unit">{{ thresholds[sensor].unit }}</span>
+                </div>
+                <div class="threshold-info">
+                    <span class="min">Min: {{ thresholds[sensor].min }}</span>
+                    <span class="max">Max: {{ thresholds[sensor].max }}</span>
+                </div>
+                <div class="status-indicator"></div>
+                <canvas id="chart-{{ sensor }}"></canvas>
+            </div>
+            {% endfor %}
+        </section>
+
+        <section id="system-status">
+            <h2>System Status</h2>
+            <div id="status-details" hx-get="/api/status" hx-trigger="every 5s">
+                Loading...
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>LibreWatch - Manufacturing Line Monitor</p>
+    </footer>
+
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

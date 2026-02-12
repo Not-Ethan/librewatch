@@ -1,0 +1,98 @@
+{
+  "tasks": [
+    {
+      "id": "task-1",
+      "description": "Project Setup - Create virtual environment, install dependencies, and set up the basic project structure",
+      "files": [
+        "requirements.txt",
+        "app/__init__.py",
+        "app/routes/__init__.py",
+        "tests/__init__.py",
+        "tests/unit/__init__.py",
+        "tests/integration/__init__.py"
+      ],
+      "test_file": "tests/unit/test_task_1_setup.py",
+      "architecture_file": "architecture/task-1.md"
+    },
+    {
+      "id": "task-2",
+      "description": "Database & Models - Implement SQLite database setup with SQLAlchemy models for sensor readings, anomaly events, and system state",
+      "files": [
+        "app/config.py",
+        "app/database.py",
+        "app/models.py"
+      ],
+      "test_file": "tests/unit/test_task_2_database.py",
+      "architecture_file": "architecture/task-2.md"
+    },
+    {
+      "id": "task-3",
+      "description": "Sensor Simulator - Build the sensor data generator that produces realistic time-series data for temperature, humidity, pressure, and vibration sensors",
+      "files": [
+        "app/simulator.py"
+      ],
+      "test_file": "tests/unit/test_task_3_simulator.py",
+      "architecture_file": "architecture/task-3.md"
+    },
+    {
+      "id": "task-4",
+      "description": "Anomaly Detection - Implement statistical threshold monitoring with upper/lower control limits, rolling average comparison, and configurable alert thresholds",
+      "files": [
+        "app/detector.py"
+      ],
+      "test_file": "tests/unit/test_task_4_detector.py",
+      "architecture_file": "architecture/task-4.md"
+    },
+    {
+      "id": "task-5",
+      "description": "REST API Endpoints - Create FastAPI REST endpoints for sensor data retrieval, configuration, and historical queries",
+      "files": [
+        "app/routes/api.py",
+        "app/routes/__init__.py"
+      ],
+      "test_file": "tests/unit/test_task_5_api.py",
+      "architecture_file": "architecture/task-5.md"
+    },
+    {
+      "id": "task-6",
+      "description": "WebSocket Real-time Stream - Implement WebSocket endpoint for streaming live sensor data to connected clients",
+      "files": [
+        "app/routes/websocket.py",
+        "app/main.py"
+      ],
+      "test_file": "tests/unit/test_task_6_websocket.py",
+      "architecture_file": "architecture/task-6.md"
+    },
+    {
+      "id": "task-7",
+      "description": "Report Generation - Build HTML and PDF report generation using Jinja2 templates and WeasyPrint",
+      "files": [
+        "app/reporter.py",
+        "templates/report.html"
+      ],
+      "test_file": "tests/unit/test_task_7_reporter.py",
+      "architecture_file": "architecture/task-7.md"
+    },
+    {
+      "id": "task-8",
+      "description": "Dashboard Frontend - Create the web dashboard with HTMX for reactivity, Chart.js for trend visualization, and live sensor value display",
+      "files": [
+        "templates/index.html",
+        "static/css/style.css",
+        "static/js/dashboard.js"
+      ],
+      "test_file": "tests/unit/test_task_8_frontend.py",
+      "architecture_file": "architecture/task-8.md"
+    },
+    {
+      "id": "task-9",
+      "description": "Integration & Polish - Wire all components together, add error handling, finalize API documentation, and create README",
+      "files": [
+        "README.md",
+        "app/main.py"
+      ],
+      "test_file": "tests/unit/test_task_9_integration_polish.py",
+      "architecture_file": "architecture/task-9.md"
+    }
+  ]
+}
