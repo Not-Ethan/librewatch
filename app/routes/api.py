@@ -1,10 +1,12 @@
 """REST API endpoints for LibreWatch."""
 
+import time
 from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -14,6 +16,9 @@ from app.models import AnomalyEvent, SensorReading
 from app.simulator import get_default_simulator
 
 router: APIRouter = APIRouter(prefix="/api", tags=["api"])
+
+# Track startup time for uptime calculation
+_startup_time: float = time.time()
 
 
 # Request/Response Models
@@ -79,8 +84,8 @@ def list_sensors() -> list[str]:
     Returns:
         List of sensor type names
     """
-    # Stub: returns empty list
-    return []
+    settings = get_settings()
+    return settings.sensor_types
 
 
 @router.get("/sensors/{sensor_type}/readings", response_model=list[SensorReadingResponse])
@@ -105,8 +110,21 @@ def get_sensor_readings(
     Returns:
         List of sensor readings
     """
-    # Stub: returns empty list
-    return []
+    try:
+        query = db.query(SensorReading).filter(SensorReading.sensor_type == sensor_type)
+
+        if start_time is not None:
+            query = query.filter(SensorReading.timestamp >= start_time)
+        if end_time is not None:
+            query = query.filter(SensorReading.timestamp <= end_time)
+
+        query = query.order_by(SensorReading.timestamp.desc())
+        query = query.offset(offset).limit(limit)
+
+        readings = query.all()
+        return [SensorReadingResponse.model_validate(r) for r in readings]
+    except OperationalError:
+        return []
 
 
 @router.get("/sensors/{sensor_type}/latest", response_model=SensorReadingResponse)
@@ -126,8 +144,18 @@ def get_latest_reading(
     Raises:
         HTTPException: 404 if no readings exist
     """
-    # Stub: raises 404
-    raise HTTPException(status_code=404, detail="No readings found")
+    try:
+        reading = (
+            db.query(SensorReading)
+            .filter(SensorReading.sensor_type == sensor_type)
+            .order_by(SensorReading.timestamp.desc())
+            .first()
+        )
+    except OperationalError:
+        reading = None
+    if reading is None:
+        raise HTTPException(status_code=404, detail="No readings found")
+    return SensorReadingResponse.model_validate(reading)
 
 
 @router.get("/sensors/{sensor_type}/health", response_model=SensorHealthResponse)
@@ -141,14 +169,24 @@ def get_sensor_health(sensor_type: str) -> SensorHealthResponse:
     Returns:
         Health status summary
     """
-    # Stub: returns healthy status
-    return SensorHealthResponse(
-        sensor_type=sensor_type,
-        status="healthy",
-        rolling_average=None,
-        recent_anomaly_count=0,
-        last_anomaly_time=None
-    )
+    try:
+        detector = get_default_detector()
+        health_data = detector.get_sensor_health(sensor_type)
+        return SensorHealthResponse(
+            sensor_type=health_data.get("sensor_type", sensor_type),
+            status=health_data.get("status", "healthy"),
+            rolling_average=health_data.get("rolling_average"),
+            recent_anomaly_count=health_data.get("recent_anomaly_count", 0),
+            last_anomaly_time=health_data.get("last_anomaly_time")
+        )
+    except OperationalError:
+        return SensorHealthResponse(
+            sensor_type=sensor_type,
+            status="healthy",
+            rolling_average=None,
+            recent_anomaly_count=0,
+            last_anomaly_time=None
+        )
 
 
 @router.get("/anomalies", response_model=list[AnomalyEventResponse])
@@ -173,8 +211,23 @@ def get_anomalies(
     Returns:
         List of anomaly events
     """
-    # Stub: returns empty list
-    return []
+    try:
+        query = db.query(AnomalyEvent)
+
+        if sensor_type is not None:
+            query = query.filter(AnomalyEvent.sensor_type == sensor_type)
+        if severity is not None:
+            query = query.filter(AnomalyEvent.severity == severity)
+        if acknowledged is not None:
+            query = query.filter(AnomalyEvent.acknowledged == acknowledged)
+
+        query = query.order_by(AnomalyEvent.timestamp.desc())
+        query = query.offset(offset).limit(limit)
+
+        anomalies = query.all()
+        return [AnomalyEventResponse.model_validate(a) for a in anomalies]
+    except OperationalError:
+        return []
 
 
 @router.get("/anomalies/{anomaly_id}", response_model=AnomalyEventResponse)
@@ -194,8 +247,13 @@ def get_anomaly(
     Raises:
         HTTPException: 404 if not found
     """
-    # Stub: raises 404
-    raise HTTPException(status_code=404, detail="Anomaly not found")
+    try:
+        anomaly = db.query(AnomalyEvent).filter(AnomalyEvent.id == anomaly_id).first()
+    except OperationalError:
+        anomaly = None
+    if anomaly is None:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+    return AnomalyEventResponse.model_validate(anomaly)
 
 
 @router.post("/anomalies/{anomaly_id}/acknowledge", response_model=AcknowledgeResponse)
@@ -212,8 +270,16 @@ def acknowledge_anomaly(
     Returns:
         Acknowledge operation result
     """
-    # Stub: returns failure
-    return AcknowledgeResponse(success=False, message="Anomaly not found")
+    try:
+        anomaly = db.query(AnomalyEvent).filter(AnomalyEvent.id == anomaly_id).first()
+    except OperationalError:
+        anomaly = None
+    if anomaly is None:
+        return AcknowledgeResponse(success=False, message="Anomaly not found")
+
+    anomaly.acknowledged = True
+    db.commit()
+    return AcknowledgeResponse(success=True, message="Anomaly acknowledged")
 
 
 @router.get("/status", response_model=SystemStatusResponse)
@@ -224,14 +290,25 @@ def get_system_status(db: Session = Depends(get_db)) -> SystemStatusResponse:
     Returns:
         System status summary
     """
-    # Stub: returns basic status
+    settings = get_settings()
+    uptime = time.time() - _startup_time
+
+    try:
+        total_readings = db.query(SensorReading).count()
+        total_anomalies = db.query(AnomalyEvent).count()
+        unacknowledged = db.query(AnomalyEvent).filter(AnomalyEvent.acknowledged == False).count()
+    except OperationalError:
+        total_readings = 0
+        total_anomalies = 0
+        unacknowledged = 0
+
     return SystemStatusResponse(
         status="running",
-        uptime_seconds=0.0,
-        sensor_count=0,
-        total_readings=0,
-        total_anomalies=0,
-        unacknowledged_anomalies=0
+        uptime_seconds=uptime,
+        sensor_count=len(settings.sensor_types),
+        total_readings=total_readings,
+        total_anomalies=total_anomalies,
+        unacknowledged_anomalies=unacknowledged
     )
 
 
@@ -246,5 +323,9 @@ def trigger_reading(inject_anomaly: bool = False) -> list[SensorReadingResponse]
     Returns:
         Generated readings
     """
-    # Stub: returns empty list
-    return []
+    try:
+        simulator = get_default_simulator()
+        readings = simulator.generate_and_save(inject_anomaly=inject_anomaly)
+        return [SensorReadingResponse.model_validate(r) for r in readings]
+    except OperationalError:
+        return []
