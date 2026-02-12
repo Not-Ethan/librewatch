@@ -1,11 +1,13 @@
 """Configuration settings for LibreWatch."""
 
-from typing import Any, Dict, Union
-from pydantic_settings import BaseSettings
+from typing import Any, Dict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Application configuration settings."""
+
+    model_config = SettingsConfigDict(env_prefix="LIBREWATCH_")
 
     # Database
     database_url: str = "sqlite:///./librewatch.db"
@@ -26,9 +28,6 @@ class Settings(BaseSettings):
     # Anomaly detection
     rolling_window_size: int = 10
     alert_threshold_multiplier: float = 1.5
-
-    class Config:
-        env_prefix = "LIBREWATCH_"
 
 
 _settings: Settings | None = None
