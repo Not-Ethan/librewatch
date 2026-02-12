@@ -82,14 +82,75 @@ class AnomalyDetector:
         Returns:
             DetectionResult with anomaly status and details
         """
-        # Stub: always returns not an anomaly
+        sensor_type = reading.sensor_type
+        value = reading.value
+
+        # Get threshold config for this sensor type
+        config = self._thresholds.get(sensor_type)
+        if config is None:
+            # No threshold configured, treat as not an anomaly
+            return DetectionResult(
+                reading=reading,
+                is_anomaly=False,
+                severity=None,
+                message=None,
+                threshold_violated=None,
+                anomaly_event=None
+            )
+
+        is_anomaly = False
+        severity = None
+        message = None
+        threshold_violated = None
+        anomaly_event = None
+
+        # Check if value is below minimum threshold
+        if value < config.min_value:
+            is_anomaly = True
+            threshold_violated = "min"
+            deviation = config.min_value - value
+            # Critical if deviation is greater than warning_margin
+            if deviation > config.warning_margin:
+                severity = SeverityLevel.CRITICAL
+                message = f"{sensor_type} reading {value}{config.unit} is critically below minimum threshold {config.min_value}{config.unit}"
+            else:
+                severity = SeverityLevel.WARNING
+                message = f"{sensor_type} reading {value}{config.unit} is below minimum threshold {config.min_value}{config.unit}"
+
+        # Check if value is above maximum threshold
+        elif value > config.max_value:
+            is_anomaly = True
+            threshold_violated = "max"
+            deviation = value - config.max_value
+            # Critical if deviation is greater than warning_margin
+            if deviation > config.warning_margin:
+                severity = SeverityLevel.CRITICAL
+                message = f"{sensor_type} reading {value}{config.unit} is critically above maximum threshold {config.max_value}{config.unit}"
+            else:
+                severity = SeverityLevel.WARNING
+                message = f"{sensor_type} reading {value}{config.unit} is above maximum threshold {config.max_value}{config.unit}"
+
+        # Create anomaly event if anomaly detected
+        if is_anomaly:
+            anomaly_event = AnomalyEvent(
+                sensor_type=sensor_type,
+                value=value,
+                expected_min=config.min_value,
+                expected_max=config.max_value,
+                threshold_violated=threshold_violated,
+                severity=severity.value,
+                message=message,
+                timestamp=reading.timestamp or datetime.utcnow(),
+                acknowledged=False
+            )
+
         return DetectionResult(
             reading=reading,
-            is_anomaly=False,
-            severity=None,
-            message=None,
-            threshold_violated=None,
-            anomaly_event=None
+            is_anomaly=is_anomaly,
+            severity=severity,
+            message=message,
+            threshold_violated=threshold_violated,
+            anomaly_event=anomaly_event
         )
 
     def check_readings(self, readings: list[SensorReading]) -> list[DetectionResult]:
@@ -102,8 +163,7 @@ class AnomalyDetector:
         Returns:
             List of DetectionResult objects
         """
-        # Stub: returns empty results
-        return []
+        return [self.check_reading(reading) for reading in readings]
 
     def get_rolling_average(self, sensor_type: str) -> Optional[float]:
         """
@@ -115,8 +175,12 @@ class AnomalyDetector:
         Returns:
             Rolling average value, or None if insufficient data
         """
-        # Stub: returns None
-        return None
+        if sensor_type not in self._rolling_data:
+            return None
+        data = self._rolling_data[sensor_type]
+        if len(data) == 0:
+            return None
+        return sum(data) / len(data)
 
     def update_rolling_average(self, reading: SensorReading) -> float:
         """
@@ -128,8 +192,12 @@ class AnomalyDetector:
         Returns:
             Updated rolling average
         """
-        # Stub: returns 0.0
-        return 0.0
+        sensor_type = reading.sensor_type
+        if sensor_type not in self._rolling_data:
+            self._rolling_data[sensor_type] = deque(maxlen=self._window_size)
+        self._rolling_data[sensor_type].append(reading.value)
+        data = self._rolling_data[sensor_type]
+        return sum(data) / len(data)
 
     def save_anomaly_event(self, result: DetectionResult) -> Optional[AnomalyEvent]:
         """
@@ -141,8 +209,15 @@ class AnomalyDetector:
         Returns:
             Persisted AnomalyEvent, or None if result was not an anomaly
         """
-        # Stub: returns None
-        return None
+        if not result.is_anomaly or result.anomaly_event is None:
+            return None
+
+        with get_db_context() as db:
+            db.add(result.anomaly_event)
+            db.commit()
+            db.refresh(result.anomaly_event)
+
+        return result.anomaly_event
 
     def detect_and_save(self, readings: list[SensorReading]) -> list[DetectionResult]:
         """
@@ -154,8 +229,11 @@ class AnomalyDetector:
         Returns:
             List of DetectionResult objects
         """
-        # Stub: returns empty list
-        return []
+        results = self.check_readings(readings)
+        for result in results:
+            if result.is_anomaly:
+                self.save_anomaly_event(result)
+        return results
 
     def get_recent_anomalies(
         self,
@@ -172,8 +250,13 @@ class AnomalyDetector:
         Returns:
             List of AnomalyEvent objects
         """
-        # Stub: returns empty list
-        return []
+        with get_db_context() as db:
+            query = db.query(AnomalyEvent)
+            if sensor_type is not None:
+                query = query.filter(AnomalyEvent.sensor_type == sensor_type)
+            query = query.order_by(AnomalyEvent.timestamp.desc())
+            query = query.limit(limit)
+            return query.all()
 
     def acknowledge_anomaly(self, anomaly_id: int) -> bool:
         """
@@ -185,8 +268,13 @@ class AnomalyDetector:
         Returns:
             True if successful, False if anomaly not found
         """
-        # Stub: returns False
-        return False
+        with get_db_context() as db:
+            event = db.query(AnomalyEvent).filter(AnomalyEvent.id == anomaly_id).first()
+            if event is None:
+                return False
+            event.acknowledged = True
+            db.commit()
+            return True
 
     def get_sensor_health(self, sensor_type: str) -> dict:
         """
@@ -198,13 +286,31 @@ class AnomalyDetector:
         Returns:
             Dict with health metrics
         """
-        # Stub: returns basic health status
+        rolling_average = self.get_rolling_average(sensor_type)
+        recent_anomalies = self.get_recent_anomalies(sensor_type=sensor_type, limit=100)
+        recent_anomaly_count = len(recent_anomalies)
+        last_anomaly_time = recent_anomalies[0].timestamp if recent_anomalies else None
+
+        # Determine status based on recent anomalies
+        if recent_anomaly_count == 0:
+            status = "healthy"
+        else:
+            # Check if any critical anomalies in recent events
+            critical_count = sum(
+                1 for a in recent_anomalies
+                if a.severity == SeverityLevel.CRITICAL.value
+            )
+            if critical_count > 0:
+                status = "critical"
+            else:
+                status = "warning"
+
         return {
             "sensor_type": sensor_type,
-            "status": "healthy",
-            "rolling_average": None,
-            "recent_anomaly_count": 0,
-            "last_anomaly_time": None
+            "status": status,
+            "rolling_average": rolling_average,
+            "recent_anomaly_count": recent_anomaly_count,
+            "last_anomaly_time": last_anomaly_time
         }
 
     def reset(self) -> None:
